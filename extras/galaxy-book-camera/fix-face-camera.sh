@@ -10,6 +10,11 @@
 # (the relay shows black frames for 2-3 s while libcamera starts), restarts the relay and
 # checks the camera and Howdy for real.
 #
+# It also applies monitor-stale-reader.patch: a reader killed while streaming (Howdy's check
+# cancelled on timeout, or when the fingerprint or password won) never sends STREAMOFF, so the
+# monitor kept the camera running for hours with nobody watching. Patched, it stops once
+# nobody holds the device.
+#
 #   sudo fix-face-camera.sh
 set -euo pipefail
 [[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
@@ -21,6 +26,7 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 echo "1/4 Building the camera relay monitor (fixed upstream version)"
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$REV/camera-relay/camera-relay-monitor.c" -o "$work/monitor.c"
+patch -s -d "$work" monitor.c < "$(dirname "$(readlink -f "$0")")/monitor-stale-reader.patch"
 gcc -O2 -Wall -o "$work/camera-relay-monitor" "$work/monitor.c"
 [[ -e /usr/local/bin/camera-relay-monitor && ! -e /usr/local/bin/camera-relay-monitor.orig ]] &&
     cp -a /usr/local/bin/camera-relay-monitor /usr/local/bin/camera-relay-monitor.orig
