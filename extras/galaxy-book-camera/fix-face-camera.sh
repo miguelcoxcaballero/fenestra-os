@@ -49,7 +49,8 @@ sleep 2
 echo "4/4 Checking: look at the camera for a few seconds"
 compare=$(ls /usr/lib/python3*/site-packages/howdy/compare.py 2>/dev/null | head -1)
 started=0
-( sleep 3; pgrep -x gst-launch-1.0 >/dev/null && touch "$work/started" ) &
+# libcamera takes a few seconds to start: watch for the pipeline while Howdy runs
+( for _ in $(seq 20); do pgrep -x gst-launch-1.0 >/dev/null && { touch "$work/started"; break; }; sleep 0.5; done ) &
 if [[ -n "$compare" && -r /etc/howdy/models/$USER_NAME.dat ]]; then
     if timeout 12 runuser -u "$USER_NAME" -- /usr/bin/python3 "$compare" "$USER_NAME" >"$work/howdy" 2>&1; then
         face=ok
