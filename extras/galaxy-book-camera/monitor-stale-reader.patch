@@ -1,0 +1,61 @@
+--- monitor.orig.c	2026-11-30 16:05:29.563875601 +0100
++++ monitor.c	2026-11-30 16:05:29.601131422 +0100
+@@ -292,11 +292,57 @@
+  * Without that payload (0.12.x, or no event support) there is nothing to go
+  * on but who has the device open, so the /proc scan stays as before.
+  */
++/* Whether any process but ours and the pipeline's, of any user, has the
++ * device open. Only checked while the usage event says someone streams. */
++static int anyone_else_open(dev_t dev_id, pid_t our_pid, pid_t child_pid)
++{
++	DIR *proc_dir = opendir("/proc");
++	struct dirent *proc_entry;
++	int found = 0;
++
++	if (!proc_dir)
++		return 1;	/* cannot tell: trust the event */
++	while (!found && (proc_entry = readdir(proc_dir)) != NULL) {
++		char *endp;
++		long pid = strtol(proc_entry->d_name, &endp, 10);
++		if (*endp != '\0' || pid <= 0 || (pid_t)pid == our_pid ||
++		    (child_pid > 0 && (pid_t)pid == child_pid))
++			continue;
++		char fd_dir_path[64];
++		snprintf(fd_dir_path, sizeof(fd_dir_path), "/proc/%ld/fd", pid);
++		DIR *fd_dir = opendir(fd_dir_path);
++		if (!fd_dir)
++			continue;
++		struct dirent *fd_entry;
++		while ((fd_entry = readdir(fd_dir)) != NULL) {
++			char link_path[384];
++			struct stat st;
++			if (fd_entry->d_name[0] == '.')
++				continue;
++			snprintf(link_path, sizeof(link_path), "%s/%s",
++				 fd_dir_path, fd_entry->d_name);
++			if (stat(link_path, &st) == 0 && S_ISCHR(st.st_mode) &&
++			    st.st_rdev == dev_id) {
++				found = 1;
++				break;
++			}
++		}
++		closedir(fd_dir);
++	}
++	closedir(proc_dir);
++	return found;
++}
++
+ static int count_readers(int authoritative, int streaming, dev_t dev_id,
+ 			 pid_t our_pid, pid_t child_pid)
+ {
++	/* A reader killed while streaming (Howdy's face check cancelled on
++	 * timeout, or when the fingerprint or password won) never sends
++	 * STREAMOFF, so no usage event says it left and `streaming` stayed 1:
++	 * the camera kept running with nobody watching. A streaming reader
++	 * holds the device open; with nobody holding it, nobody streams. */
+ 	if (authoritative)
+-		return streaming;
++		return streaming && anyone_else_open(dev_id, our_pid, child_pid);
+ 	return count_other_openers(dev_id, our_pid, child_pid) + streaming;
+ }
+ 
