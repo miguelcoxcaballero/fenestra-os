@@ -13,7 +13,10 @@
 # It also applies monitor-stale-reader.patch: a reader killed while streaming (Howdy's check
 # cancelled on timeout, or when the fingerprint or password won) never sends STREAMOFF, so the
 # monitor kept the camera running for hours with nobody watching. Patched, it stops once
-# nobody holds the device.
+# nobody holds the device. And a libcamera pipeline that hangs (alive, camera held, no frames)
+# kept the monitor waiting for a frame for good, so it never got to that check: the camera stayed
+# on for hours, apps saw black frames and face sign-in failed. After 10 s without a frame the
+# monitor now stops the pipeline (and starts a new one if a reader is still there).
 #
 #   sudo fix-face-camera.sh
 set -euo pipefail
