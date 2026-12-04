@@ -1,0 +1,8 @@
+[Unit]
+Description=Fenestra: Epson printers on Epson's own driver
+Documentation=https://github.com/miguelcoxcaballero/fenestra-os/tree/main/desktop/printing
+After=cups.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/fenestra/fenestra-printer-driver

@@ -21,6 +21,10 @@ install -Dm644 "$R/desktop/portal/fenestra.portal" /usr/share/xdg-desktop-portal
 # chrony corrects a wrong clock at once, not only right after it starts.
 install -Dm644 "$R/session/chrony/chrony.conf" /usr/share/fenestra/chrony.conf
 install -Dm644 "$R/session/system/chronyd.service.d/fenestra.conf" /usr/lib/systemd/system/chronyd.service.d/fenestra.conf
+# Epson printers on Epson's own driver, now and whenever a printer is added.
+install -Dm755 "$R/desktop/printing/fenestra-printer-driver" /usr/libexec/fenestra/fenestra-printer-driver
+install -Dm644 "$R/session/system/fenestra-printer-driver.service" /usr/lib/systemd/system/fenestra-printer-driver.service
+install -Dm644 "$R/session/system/fenestra-printer-driver.path" /usr/lib/systemd/system/fenestra-printer-driver.path
 # The clock keeper (system): the clock never starts weeks behind after a flat battery.
 install -Dm755 "$R/session/libexec/fenestra-clock-keeper" /usr/libexec/fenestra/fenestra-clock-keeper
 for u in fenestra-clock-keeper.service fenestra-clock-save.service fenestra-clock-save.timer; do
@@ -30,6 +34,9 @@ systemctl daemon-reload
 systemctl enable fenestra-clock-keeper.service fenestra-clock-save.service >/dev/null 2>&1
 systemctl enable --now fenestra-clock-save.timer >/dev/null 2>&1
 systemctl start fenestra-clock-keeper.service
+systemctl enable --now fenestra-printer-driver.path >/dev/null 2>&1
+/usr/libexec/fenestra/fenestra-printer-driver
+restorecon -F /usr/libexec/fenestra/fenestra-printer-driver 2>/dev/null || true
 systemctl try-restart chronyd.service   # restarting also steps a clock that is off now
 /usr/libexec/fenestra/fenestra-clock-keeper save
 restorecon -F /usr/share/fenestra/chrony.conf 2>/dev/null || true

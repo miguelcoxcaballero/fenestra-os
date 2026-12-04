@@ -64,6 +64,9 @@ gcc %{optflags} -shared -fPIC -o %{buildroot}%{_libdir}/security/pam_fenestra_he
 # The clock never starts weeks behind after a flat battery (session/libexec/fenestra-clock-keeper).
 systemctl enable fenestra-clock-keeper.service fenestra-clock-save.service fenestra-clock-save.timer >/dev/null 2>&1 || :
 %{_libexecdir}/fenestra/fenestra-clock-keeper save >/dev/null 2>&1 || :
+# Epson printers on Epson's own driver (desktop/printing/fenestra-printer-driver).
+systemctl enable --now fenestra-printer-driver.path >/dev/null 2>&1 || :
+%{_libexecdir}/fenestra/fenestra-printer-driver >/dev/null 2>&1 || :
 # chrony reads Fenestra's chrony.conf (a wrong clock is stepped at once): session/chrony.
 systemctl daemon-reload >/dev/null 2>&1 || :
 systemctl try-restart chronyd.service >/dev/null 2>&1 || :
@@ -112,6 +115,9 @@ fi
 %{_unitdir}/fenestra-clock-keeper.service
 %{_unitdir}/fenestra-clock-save.service
 %{_unitdir}/fenestra-clock-save.timer
+%{_unitdir}/fenestra-printer-driver.service
+%{_unitdir}/fenestra-printer-driver.path
+%{_libexecdir}/fenestra/fenestra-printer-driver
 %{_unitdir}/chronyd.service.d/fenestra.conf
 %{_datadir}/fenestra/chrony.conf
 %{_datadir}/wayland-sessions/fenestra.desktop
