@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# fenestra-printer-driver: Epson printers use Epson's own driver when it is installed.
+#
+# When a USB printer is plugged in, the queue is created with the "best" driver CUPS ranks, which
+# for Epson inkjets is often Gutenprint, sometimes for a neighbouring model (an ET-2710 got
+# Gutenprint's "Expression ET-2700"). Gutenprint drives the print head itself; on this printer the
+# paper went through and came out blank. Epson's ESC/P-R driver (epson-inkjet-printer-escpr) speaks
+# the printer's own language and has a PPD per model. For every Epson queue on Gutenprint whose model
+# has an ESC/P-R PPD, this switches the queue to it (A4 plain paper, colour). A copy of the old PPD
+# stays as /etc/cups/ppd/<queue>.ppd.gutenprint-backup. Run as root; idempotent; runs again by
+# itself whenever the printer list changes (fenestra-printer-driver.path).
+set -u
+export LC_ALL=C   # lpstat output parsed below
+[ "$(id -u)" = 0 ] || exec pkexec "$(readlink -f "$0")" "$@"
+command -v lpinfo >/dev/null || exit 0
+models=$(lpinfo -m 2>/dev/null | grep -i 'epson-escpr' ) || exit 0
+lpstat -v 2>/dev/null | sed -n "s/^device for \([^:/]*\): \(.*\)$/\1 \2/p" |
+while read -r queue uri; do
+    case "$uri" in *[Ee][Pp][Ss][Oo][Nn]*) ;; *) continue ;; esac
+    make=$(lpoptions -p "$queue" 2>/dev/null | grep -o "printer-make-and-model='[^']*'" )
+    case "$make" in *Gutenprint*) ;; *) continue ;; esac
+    # usb://EPSON/ET-2710%20Series?... -> "ET-2710 Series"
+    model=$(printf '%s' "$uri" | sed -n 's|^[a-z]*://[^/]*/\([^?]*\).*|\1|p' | sed 's/%20/ /g')
+    [ -n "$model" ] || continue
+    ppd=$(printf '%s\n' "$models" | grep -i "EPSON $model ," | head -1 | cut -d' ' -f1)
+    [ -n "$ppd" ] || continue
+    cp -n "/etc/cups/ppd/$queue.ppd" "/etc/cups/ppd/$queue.ppd.gutenprint-backup" 2>/dev/null
+    if lpadmin -p "$queue" -m "$ppd" -o PageSize=A4 -o MediaType=PLAIN_NORMAL -o Ink=COLOR 2>/dev/null; then
+        cupsenable "$queue"; cupsaccept "$queue"
+        echo "fenestra-printer-driver: $queue ($model) now uses Epson's driver ($ppd)"
+    fi
+done
+# Without a default printer apps disagree on where to print: the only queue becomes it.
+if ! lpstat -d 2>/dev/null | grep -q ': '; then
+    only=$(lpstat -e 2>/dev/null | grep -v / )
+    [ "$(printf '%s\n' "$only" | grep -c .)" = 1 ] && lpadmin -d "$only"
+fi
+exit 0

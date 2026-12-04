@@ -185,9 +185,11 @@ if(FENESTRA_INSTALL_SESSION)
                      ${session_dir}/libexec/fenestra-boot-check ${session_dir}/libexec/fenestra-sleep-log
                      ${session_dir}/libexec/fenestra-portal-login ${session_dir}/libexec/fenestra-face-server
                      ${session_dir}/libexec/fenestra-clock-keeper ${session_dir}/libexec/fenestra-electron-keyring
+                     ${session_dir}/../desktop/printing/fenestra-printer-driver
             DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/fenestra)
     install(FILES ${session_dir}/system/fenestra-clock-keeper.service ${session_dir}/system/fenestra-clock-save.service
                   ${session_dir}/system/fenestra-clock-save.timer
+                  ${session_dir}/system/fenestra-printer-driver.service ${session_dir}/system/fenestra-printer-driver.path
             DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
     install(FILES ${session_dir}/system/chronyd.service.d/fenestra.conf
             DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system/chronyd.service.d)

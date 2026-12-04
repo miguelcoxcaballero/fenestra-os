@@ -1,0 +1,8 @@
+[Unit]
+Description=Fenestra: check printer drivers when a printer is added
+
+[Path]
+PathChanged=/etc/cups/printers.conf
+
+[Install]
+WantedBy=multi-user.target
