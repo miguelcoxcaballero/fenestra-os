@@ -219,5 +219,6 @@ Row {
     function testCloseFlyouts() { overflow.close(); itemMenu.close() }
     function testSetTime(ms) { clock.now = new Date(ms) }
     function testMenu(row) { itemMenu.row = row; itemMenu.anchorX = overflowButton.mapToItem(null, 0, 0).x; TrayItems.requestMenu(row) }
+    function testMenuHeight() { return itemMenu.height }
     function testOverflow() { overflow.anchorX = overflowButton.mapToItem(null, overflowButton.width / 2, 0).x; overflow.open() }
 }

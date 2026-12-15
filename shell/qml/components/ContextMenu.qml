@@ -17,6 +17,33 @@ Flyout {
     // Menus at the pointer reveal upwards with a quick fade (PopupMotion "menu"); the taskbar's
     // menus set "taskbar" (they rise from behind it like Quick settings).
     motion: "menu"
+    // Never taller than the screen above the taskbar: a longer menu (an app's tray menu with
+    // dozens of recent items) used to grow past the top of the screen and stay there, stuck.
+    // Then it scrolls with the wheel, as Windows' long menus do.
+    readonly property int maxListHeight: targetScreen
+        ? targetScreen.height - Metrics.taskbarHeight - 2 * Metrics.flyoutEdge - 2 * padding - 24 : 100000
+    onVisibleChanged: if (visible) scroller.contentY = 0
+    Flickable {
+        id: scroller
+        width: menu.rowWidth
+        height: Math.min(column.height, menu.maxListHeight)
+        contentWidth: width
+        contentHeight: column.height
+        interactive: contentHeight > height
+        clip: interactive
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        // Where the list goes on: a thin bar on the right edge, the menu's own scroll indicator.
+        Rectangle {
+            parent: scroller
+            visible: scroller.interactive
+            z: 2
+            x: scroller.width - width - 1
+            width: 2; radius: 1
+            y: scroller.visibleArea.yPosition * scroller.height
+            height: scroller.visibleArea.heightRatio * scroller.height
+            color: Metrics.themed("menu.separator")
+        }
     Column {
         id: column
         spacing: 0
@@ -69,5 +96,6 @@ Flyout {
                 }
             }
         }
+    }
     }
 }

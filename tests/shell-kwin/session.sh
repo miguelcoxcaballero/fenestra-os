@@ -140,6 +140,18 @@ w=Gtk.Window(title='X11 client'); w.set_default_size(520,320); w.connect('destro
     probe "TrayItems.triggerMenuItem(0, 2)" >/dev/null
     check B08-menu-event wait_for 'grep -q "SNI_MENU_CLICKED 2" /out/sni.log' 10
     probe "$(bar 'testCloseFlyouts()')" >/dev/null
+    # B08b: a tray menu taller than the screen (ChatGPT lists every recent chat) stays on the
+    # screen and scrolls; it used to grow past the top and get stuck there.
+    SNI_ENTRIES=60 SNI_ID=fenestra-long python3 /src/tests/shell-kwin/sni-item.py > /out/sni2.log 2>&1 &
+    SNI2=$!
+    check B08b-second-item wait_for 'is "$(probe "TrayItems.count")" 2' 20
+    probe "$(bar 'testMenuOfTray(1)')" >/dev/null; sleep 1
+    menu_h() { probe "$(bar 'testTrayMenuHeight()')" | tr -dc 0-9; }
+    check B08b-long-menu-fits wait_for '[ "$(menu_h)" -gt 300 ] && [ "$(menu_h)" -le '"$H"' ]' 10
+    check B08b-long-menu shot_with dock 01d-long-menu
+    probe "$(bar 'testCloseFlyouts()')" >/dev/null
+    kill $SNI2 2>/dev/null
+    check B08b-item-gone wait_for 'is "$(probe "TrayItems.count")" 1' 20
     check screenshot shot 01-taskbar
     # B10: one taskbar and one wallpaper on every output.
     check B10-taskbar-per-output python3 -c "
