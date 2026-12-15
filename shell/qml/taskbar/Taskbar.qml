@@ -277,6 +277,7 @@ Window {
     function testPrivacyTip() { tray.showPrivacyTip() }
     function testTray(status, ms) { tray.testStatus = status; if (ms) tray.testSetTime(ms) }
     function testMenuOfTray(row) { tray.testMenu(row) }
+    function testTrayMenuHeight() { return tray.testMenuHeight() }
     function testCloseFlyouts() { preview.close(); appMenu.close(); barMenu.close(); tray.testCloseFlyouts() }
 
     // Hover previews (B03), as Windows 11 (recorded on the reference VM at 150 %, design/motion.json

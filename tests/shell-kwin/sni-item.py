@@ -21,7 +21,7 @@ MENU_XML = """<node><interface name="com.canonical.dbusmenu">
 <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <method name="Event"><arg type="i" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/><arg type="u" direction="in"/></method>
 </interface></node>"""
-PROPS = {"Category": GLib.Variant("s", "ApplicationStatus"), "Id": GLib.Variant("s", "fenestra-test"),
+PROPS = {"Category": GLib.Variant("s", "ApplicationStatus"), "Id": GLib.Variant("s", os.environ.get("SNI_ID", "fenestra-test")),
          "Title": GLib.Variant("s", "Test item"), "Status": GLib.Variant("s", "Active"),
          "IconName": GLib.Variant("s", "fenestra-settings"), "Menu": GLib.Variant("o", "/Menu"),
          "ItemIsMenu": GLib.Variant("b", False)}
@@ -39,7 +39,9 @@ def on_item(conn, sender, path, iface, method, params, inv):
 
 def on_menu(conn, sender, path, iface, method, params, inv):
     if method == "GetLayout":
-        root = (0, {"children-display": GLib.Variant("s", "submenu")}, [entry(1, "_Open"), entry(2, "Quit")])
+        n = int(os.environ.get("SNI_ENTRIES", "2"))
+        kids = [entry(1, "_Open"), entry(2, "Quit")] if n <= 2 else [entry(i, f"Recent chat {i}") for i in range(1, n + 1)]
+        root = (0, {"children-display": GLib.Variant("s", "submenu")}, kids)
         inv.return_value(GLib.Variant("(u(ia{sv}av))", (1, root)))
     elif method == "AboutToShow":
         inv.return_value(GLib.Variant("(b)", (False,)))
