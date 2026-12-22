@@ -11,7 +11,7 @@ for f in fenestra-session fenestra-session-inner; do
     install -Dm755 "$R/session/libexec/$f" /usr/libexec/fenestra/$f
 done
 for f in fenestra-boot-check fenestra-sleep-log fenestra-electron-keyring; do install -Dm755 "$R/session/libexec/$f" /usr/libexec/fenestra/$f; done
-for u in fenestra-shell.service fenestra-boot-check.service fenestra-sleep-log.service fenestra-print-resume.service fenestra-session.target; do
+for u in fenestra-shell.service fenestra-hotkey-banner.service fenestra-boot-check.service fenestra-sleep-log.service fenestra-print-resume.service fenestra-session.target; do
     install -Dm644 "$R/session/systemd/$u" /usr/lib/systemd/user/$u
 done
 install -Dm644 "$R/session/systemd/plasma-xdg-desktop-portal-kde.service.d/fenestra.conf" \
@@ -25,6 +25,21 @@ install -Dm644 "$R/session/system/chronyd.service.d/fenestra.conf" /usr/lib/syst
 install -Dm755 "$R/desktop/printing/fenestra-printer-driver" /usr/libexec/fenestra/fenestra-printer-driver
 install -Dm644 "$R/session/system/fenestra-printer-driver.service" /usr/lib/systemd/system/fenestra-printer-driver.service
 install -Dm644 "$R/session/system/fenestra-printer-driver.path" /usr/lib/systemd/system/fenestra-printer-driver.path
+# The performance-mode key and the CPU's temperature limit (hotkeys/); built with the shell.
+KEY=$R/hotkeys/fenestra-performance-key.cpp
+if BIN=$(mktemp) && g++ -std=c++20 -O2 -o "$BIN" "$KEY"; then
+    install -Dm755 "$BIN" /usr/libexec/fenestra/fenestra-performance-key
+    install -Dm644 "$R/session/system/fenestra-performance-key.service" /usr/lib/systemd/system/fenestra-performance-key.service
+    for d in tuned tuned-ppd; do install -Dm644 "$R/session/system/tuned.service.d/fenestra.conf" /usr/lib/systemd/system/$d.service.d/fenestra.conf; done
+    restorecon -F /usr/libexec/fenestra/fenestra-performance-key 2>/dev/null || true
+    # That service hands the key's mode to tuned; tuned-ppd's own watching applied it late.
+    [ ! -f /etc/tuned/ppd.conf ] || sed -i 's/^sysfs_acpi_monitor=.*/sysfs_acpi_monitor=false/' /etc/tuned/ppd.conf
+    systemctl daemon-reload
+    systemctl try-restart tuned.service tuned-ppd.service
+    systemctl enable fenestra-performance-key.service >/dev/null 2>&1
+    systemctl restart fenestra-performance-key.service
+fi
+rm -f "$BIN"
 # The clock keeper (system): the clock never starts weeks behind after a flat battery.
 install -Dm755 "$R/session/libexec/fenestra-clock-keeper" /usr/libexec/fenestra/fenestra-clock-keeper
 for u in fenestra-clock-keeper.service fenestra-clock-save.service fenestra-clock-save.timer; do

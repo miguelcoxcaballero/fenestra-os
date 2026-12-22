@@ -37,6 +37,7 @@ qt_add_executable(fenestra-shell
     src/core/shellsettings.cpp src/core/shellsettings.h
     src/core/theme.cpp src/core/theme.h
     src/core/shellutil.h
+    src/core/priority.h
     src/core/shellcontrol.h
     src/core/iconoverrides.cpp src/core/iconoverrides.h
     src/core/tokens.cpp src/core/tokens.h src/core/guard.cpp src/core/guard.h
@@ -127,6 +128,7 @@ qt_add_qml_module(fenestra-shell
         qml/osd/InputSwitcher.qml
         qml/osd/EmojiPanel.qml
         qml/osd/OemBanner.qml
+        qml/osd/HotkeyBanner.qml
         qml/quicksettings/QuickSettings.qml
         qml/quicksettings/QuickTile.qml
         qml/search/SearchFlyout.qml
@@ -173,6 +175,10 @@ target_link_libraries(fenestra-shell PRIVATE
     PolkitQt6-1::Agent PkgConfig::GWEATHER PkgConfig::PIPEWIRE)
 
 install(TARGETS fenestra-shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# The performance-mode key and the CPU's temperature ceiling (system service, ../hotkeys).
+add_executable(fenestra-performance-key ../hotkeys/fenestra-performance-key.cpp ../hotkeys/modelogic.h)
+set_target_properties(fenestra-performance-key PROPERTIES AUTOMOC OFF)
+install(TARGETS fenestra-performance-key RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/fenestra)
 install(FILES data/org.fenestra.Shell.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 # The session itself (GDM entry, launcher, systemd user units, crash notice): ../session.
@@ -189,12 +195,18 @@ if(FENESTRA_INSTALL_SESSION)
             DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/fenestra)
     install(FILES ${session_dir}/system/fenestra-clock-keeper.service ${session_dir}/system/fenestra-clock-save.service
                   ${session_dir}/system/fenestra-clock-save.timer
+                  ${session_dir}/system/fenestra-performance-key.service
                   ${session_dir}/system/fenestra-printer-driver.service ${session_dir}/system/fenestra-printer-driver.path
             DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
     install(FILES ${session_dir}/system/chronyd.service.d/fenestra.conf
             DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system/chronyd.service.d)
+    install(FILES ${session_dir}/system/tuned.service.d/fenestra.conf
+            DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system/tuned.service.d)
+    install(FILES ${session_dir}/system/tuned.service.d/fenestra.conf
+            DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system/tuned-ppd.service.d)
     install(FILES ${session_dir}/chrony/chrony.conf DESTINATION ${CMAKE_INSTALL_DATADIR}/fenestra)
     install(FILES ${session_dir}/systemd/fenestra-session.target ${session_dir}/systemd/fenestra-shell.service
+                  ${session_dir}/systemd/fenestra-hotkey-banner.service
                   ${session_dir}/systemd/fenestra-boot-check.service ${session_dir}/systemd/fenestra-sleep-log.service ${session_dir}/systemd/fenestra-print-resume.service
                   ${session_dir}/systemd/fenestra-face.service
                   ${session_dir}/systemd/fenestra-shell-failed.service ${session_dir}/systemd/fenestra-release-upgrade-user.service ${session_dir}/systemd/fenestra-oobe-first-login.service

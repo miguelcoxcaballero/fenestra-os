@@ -4,6 +4,9 @@
 #include "status.h"
 #include "system.h"
 
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusServiceWatcher>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -16,10 +19,13 @@
 #include <QUrl>
 
 #include <fcntl.h>
+#include <sys/inotify.h>
 #include <unistd.h>
 
 namespace
 {
+const char kKeyDir[] = "/run/fenestra-performance-key", kKeyState[] = "/run/fenestra-performance-key/mode";
+const QString kBannerName = QStringLiteral("org.fenestra.HotkeyBanner");
 QString readFile(const QString &path)
 {
     QFile f(path);
@@ -43,6 +49,14 @@ PerformanceMode *PerformanceMode::create(QQmlEngine *, QJSEngine *)
 PerformanceMode::PerformanceMode(QObject *parent)
     : QObject(parent)
 {
+    auto bus = QDBusConnection::sessionBus();
+    auto *watcher = new QDBusServiceWatcher(kBannerName, bus, QDBusServiceWatcher::WatchForOwnerChange, this);
+    connect(watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
+        m_bannerElsewhere = !owner.isEmpty();
+        Q_EMIT bannerElsewhereChanged();
+    });
+    m_bannerElsewhere = bus.isConnected() && bus.interface()->isServiceRegistered(kBannerName);
+    const bool keyService = watchKeyService();
     // Benches without the hardware (tests/shell-kwin): FENESTRA_FAKE_PLATFORM_PROFILE=<driver>.
     if (qEnvironmentVariableIsSet("FENESTRA_FAKE_PLATFORM_PROFILE")) {
         m_vendor = qEnvironmentVariable("FENESTRA_FAKE_PLATFORM_PROFILE");
@@ -71,6 +85,8 @@ PerformanceMode::PerformanceMode(QObject *parent)
         m_notifier = new QSocketNotifier(m_fd, QSocketNotifier::Exception, this);
         connect(m_notifier, &QSocketNotifier::activated, this, &PerformanceMode::readProfile);
     }
+    if (keyService)
+        return;
     // Plugging in / unplugging and power-mode changes make tuned rewrite the profile: not the key.
     connect(PowerStatus::instance(), &PowerStatus::changed, this, [this] {
         static bool plugged = PowerStatus::instance()->pluggedIn();
@@ -91,6 +107,41 @@ PerformanceMode::PerformanceMode(QObject *parent)
     });
 }
 
+bool PerformanceMode::claimBanner()
+{
+    return QDBusConnection::sessionBus().registerService(kBannerName);
+}
+
+bool PerformanceMode::watchKeyService()
+{
+    if (!QFileInfo::exists(QString::fromLatin1(kKeyDir)))
+        return false;
+    m_keyWatch = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+    // The directory: the file appears with the first press.
+    if (m_keyWatch < 0 || inotify_add_watch(m_keyWatch, kKeyDir, IN_CLOSE_WRITE) < 0) {
+        if (m_keyWatch >= 0) ::close(m_keyWatch);
+        m_keyWatch = -1;
+        return false;
+    }
+    m_keyStamp = readFile(QString::fromLatin1(kKeyState)).section(QLatin1Char(' '), 0, 0).toLongLong();
+    auto *n = new QSocketNotifier(m_keyWatch, QSocketNotifier::Read, this);
+    connect(n, &QSocketNotifier::activated, this, &PerformanceMode::readKeyService);
+    return true;
+}
+
+void PerformanceMode::readKeyService()
+{
+    alignas(inotify_event) char buf[4096];
+    while (::read(m_keyWatch, buf, sizeof buf) > 0) { }
+    const QString line = readFile(QString::fromLatin1(kKeyState));
+    const qint64 stamp = line.section(QLatin1Char(' '), 0, 0).toLongLong();
+    const QString mode = line.section(QLatin1Char(' '), 1, -1, QString::SectionSkipEmpty).trimmed();
+    if (stamp == m_keyStamp || mode.isEmpty())
+        return;
+    m_keyStamp = stamp;
+    Q_EMIT keyChanged(mode);
+}
+
 void PerformanceMode::readProfile()
 {
     ::lseek(m_fd, 0, SEEK_SET);
@@ -101,7 +152,7 @@ void PerformanceMode::readProfile()
         return;
     m_profile = p;
     Q_EMIT changed();
-    if (now() >= m_quietUntil)
+    if (m_keyWatch < 0 && now() >= m_quietUntil)
         Q_EMIT keyChanged(p);
 }
 

@@ -137,6 +137,8 @@ Item {
             // On the lock screen too (LockOsd: the shell's own surfaces are hidden while locked).
             LockOsd.text(PerformanceMode.vendor === "samsung-galaxybook" ? "oem" : "performance", PerformanceMode.label(profile), glyph,
                          PerformanceMode.vendor === "samsung-galaxybook" ? PerformanceMode.icon(profile, true) : "")
+            if (PerformanceMode.bannerElsewhere)
+                return   // HotkeyBanner.qml, in its own process
             if (PerformanceMode.vendor === "samsung-galaxybook")
                 root.oemBanner.show(PerformanceMode.label(profile), PerformanceMode.icon(profile, Theme.dark), glyph)
             else
