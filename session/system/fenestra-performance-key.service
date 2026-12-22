@@ -1,0 +1,21 @@
+[Unit]
+Description=Fenestra: performance-mode key and CPU temperature limit
+Documentation=https://github.com/miguelcoxcaballero/fenestra-os/tree/main/hotkeys
+After=tuned.service tuned-ppd.service thermald.service
+
+[Service]
+ExecStart=/usr/libexec/fenestra/fenestra-performance-key
+# Before everything else on the PC; memory locked by the program itself.
+CPUSchedulingPolicy=rr
+CPUSchedulingPriority=20
+MemorySwapMax=0
+OOMScoreAdjust=-900
+RuntimeDirectory=fenestra-performance-key
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=2
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

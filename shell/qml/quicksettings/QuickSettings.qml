@@ -211,9 +211,7 @@ Flyout {
                         checked: BluezQt.Manager.bluetoothOperational
                         hasPage: true
                         onToggled: {
-                            const on = !BluezQt.Manager.bluetoothOperational
-                            BluezQt.Manager.bluetoothBlocked = !on
-                            for (const a of BluezQt.Manager.adapters) a.powered = on
+                            qs.setBluetooth(!BluezQt.Manager.bluetoothOperational)
                         }
                         onPageRequested: qs.page = "bluetooth"
                     }
@@ -223,7 +221,7 @@ Flyout {
                         onToggled: {
                             const on = !WifiNetworks.airplaneMode
                             WifiNetworks.airplaneMode = on
-                            BluezQt.Manager.bluetoothBlocked = on
+                            qs.setBluetooth(!on)
                         }
                     }
                     QuickTile {
@@ -806,15 +804,37 @@ Flyout {
         }
     }
     BluezQt.DevicesModel { id: btModel }
+    // One switch for the radio, the same Settings uses (rfkill): off cuts every link and every attempt
+    // to connect, and BlueZ powers the adapter up again when it is unblocked. Asking BlueZ to change
+    // the power at the same moment makes the two collide ("Failed to set mode: Busy").
+    function setBluetooth(on) {
+        const wasBlocked = BluezQt.Manager.bluetoothBlocked
+        BluezQt.Manager.bluetoothBlocked = !on
+        btPower.stop()
+        if (on) { btPower.interval = wasBlocked ? 1500 : 1; btPower.start() }
+    }
+    // An adapter that was off without being blocked (bluetoothctl power off).
+    Timer { id: btPower
+            onTriggered: { for (const a of BluezQt.Manager.adapters) if (!a.powered) a.powered = true } }
     Component {
         id: btPage
         Column {
+            id: btList
             width: Metrics.quickWidth
+            readonly property bool on: BluezQt.Manager.bluetoothOperational || qs.testDevices.count > 0
+            Text { visible: !btList.on; x: 20; height: 48; verticalAlignment: Text.AlignVCenter
+                   text: Strings.tr("Bluetooth is turned off"); color: Theme.textSecondary
+                   font.family: Metrics.fontFamily; font.pixelSize: 14 }
             Repeater {
                 model: qs.testDevices.count > 0 ? qs.testDevices : btModel
                 delegate: Rectangle {
+                    id: btRow
                     required property var model
-                    visible: model.Paired || model.Connected
+                    // Asked to connect from here; over when BlueZ answers or the radio is switched off.
+                    property bool connecting: false
+                    readonly property bool radio: btList.on
+                    onRadioChanged: connecting = false
+                    visible: btList.on && (model.Paired || model.Connected)
                     x: 8; width: Metrics.quickWidth - 16; height: visible ? 48 : 0; radius: 4
                     color: bm2.containsMouse ? Theme.hover : "transparent"
                     // Windows draws each kind with its Fluent glyph, in the text colour
@@ -822,9 +842,14 @@ Flyout {
                                   glyph: qs.btGlyph(model.Icon || ""); fallback: model.Icon || "bluetooth-active-symbolic" }
                     Column { x: 48; y: 6
                         Text { text: model.Name; color: Theme.text; font.family: Metrics.fontFamily; font.pixelSize: 14 }
-                        Text { text: Strings.tr(model.Connected ? "Connected" : "Paired"); color: Theme.textSecondary; font.family: Metrics.fontFamily; font.pixelSize: 12 } }
+                        Text { text: Strings.tr(model.Connected ? "Connected" : btRow.connecting ? "Connecting" : "Paired"); color: Theme.textSecondary; font.family: Metrics.fontFamily; font.pixelSize: 12 } }
                     MouseArea { id: bm2; anchors.fill: parent; hoverEnabled: true
-                        onClicked: if (model.Device) model.Connected ? model.Device.disconnectFromDevice() : model.Device.connectToDevice() }
+                        onClicked: {
+                            if (!model.Device || btRow.connecting) return
+                            if (model.Connected) { model.Device.disconnectFromDevice(); return }
+                            btRow.connecting = true
+                            model.Device.connectToDevice().finished.connect(() => { if (btRow) btRow.connecting = false })
+                        } }
                 }
             }
             Rectangle {

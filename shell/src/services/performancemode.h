@@ -11,6 +11,11 @@
 //     fenestra-import-windows-assets into ~/.local/share/fenestra/oem/samsung/osd; built-in
 //     English/Spanish otherwise);
 //   other drivers: Windows' power-mode names in a Windows-style banner.
+//
+// fenestra-performance-key (hotkeys/, a real-time system service) tells key presses from tuned's
+// writes and settles the mode: when it runs, its state file is what counts and the sysfs guesswork
+// above is off. The banner is drawn by a process of its own (HotkeyBanner.qml, main.cpp
+// --hotkey-banner), which a busy or swapped-out taskbar cannot delay; bannerElsewhere says it runs.
 #pragma once
 
 #include <QObject>
@@ -26,11 +31,15 @@ class PerformanceMode : public QObject
     QML_SINGLETON
     Q_PROPERTY(QString profile READ profile NOTIFY changed)
     Q_PROPERTY(QString vendor READ vendor CONSTANT)
+    Q_PROPERTY(bool bannerElsewhere READ bannerElsewhere NOTIFY bannerElsewhereChanged)
 public:
     static PerformanceMode *instance();
     static PerformanceMode *create(QQmlEngine *, QJSEngine *);
     QString profile() const { return m_profile; }
     QString vendor() const { return m_vendor; }
+    bool bannerElsewhere() const { return m_bannerElsewhere; }
+    // The banner process: takes the bus name the shell looks for. False: another one runs.
+    bool claimBanner();
     // The banner's text and picture (file URL, or "" for the shell's own glyph) for a profile.
     Q_INVOKABLE QString label(const QString &profile) const;
     Q_INVOKABLE QString icon(const QString &profile, bool dark) const;
@@ -38,16 +47,22 @@ public:
     Q_INVOKABLE void testNotify(const QString &profile) { Q_EMIT keyChanged(profile); }
 Q_SIGNALS:
     void changed();
+    void bannerElsewhereChanged();
     void keyChanged(const QString &profile);
 
 private:
     explicit PerformanceMode(QObject *parent = nullptr);
     void readProfile();
+    bool watchKeyService();
+    void readKeyService();
     QString m_path;      // the platform profile attribute
     QString m_vendor;    // driver name (samsung-galaxybook, thinkpad-acpi…)
     QString m_profile;
     int m_fd = -1;
     QSocketNotifier *m_notifier = nullptr;
+    int m_keyWatch = -1;       // inotify on the key service's state file
+    qint64 m_keyStamp = 0;     // its last press
+    bool m_bannerElsewhere = false;
     qint64 m_quietUntil = 0;   // ms since epoch: changes before this are the system's own
 };
 

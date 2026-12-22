@@ -63,7 +63,14 @@ def find(root, pred):
 
 
 def by_id(root, name):
-    return find(root, lambda w: w.get_buildable_id() == name)
+    """The widget with this id. Remembered per root: every search walks the whole dialog."""
+    known = root.__dict__.setdefault('_fenestra_ids', {})
+    widget = known.get(name)
+    if widget is None or not (widget is root or widget.is_ancestor(root)):
+        widget = find(root, lambda w: w.get_buildable_id() == name)
+        if widget is not None:
+            known[name] = widget
+    return widget
 
 
 def by_action(root, action):
@@ -75,8 +82,9 @@ class Chooser:
 
     def __init__(self, window):
         self.window = window
-        self.ticks = 0
+        self.start = GLib.get_monotonic_time()
         self.slot = None
+        self.passes = set()
         self.sidebar = FenestraSidebar(window, walk)
         # The dialog's navigation pane order: Desktop, Downloads, Documents, Pictures, Music, Videos.
         order = {'user-desktop': 10, 'folder-download': 11, 'folder-documents': 12, 'folder-pictures': 13,
@@ -93,7 +101,36 @@ class Chooser:
         self.commandbar()
         self.organize()
         self.bottom()
-        GLib.timeout_add(100, self.tick)
+        # Nautilus builds the slot right after the window: look for it cheaply, then lay the dialog out
+        # when something happens (follow()). Walking the whole dialog every 100 ms for 4 s took over
+        # a second of the main loop, which is also what loads the files.
+        if not self.follow():
+            container = by_id(self.window, 'slot_container')
+            if container is not None:
+                container.connect('notify::child', lambda *_: self.follow())
+            GLib.timeout_add(30, lambda: not self.follow() and self.elapsed() < 10000)
+        # What Nautilus fills in on its own time (bookmarks, its remembered window size).
+        for ms in (0, 120, 400, 1000, 2500):
+            self.later(ms)
+
+    def elapsed(self):
+        return (GLib.get_monotonic_time() - self.start) // 1000
+
+    def later(self, ms=0):
+        """One layout pass in ms; requests for the same moment are one pass."""
+        if ms in self.passes:
+            return
+        self.passes.add(ms)
+
+        def run():
+            self.passes.discard(ms)
+            if self.window.get_root() is not None and self.window.get_visible():
+                self.layout()
+            elif self.elapsed() < 2000:
+                self.later(150)
+            return GLib.SOURCE_REMOVE
+        # After GTK has drawn and before idle work: the pass never delays the files.
+        GLib.timeout_add(ms, run, priority=GLib.PRIORITY_DEFAULT_IDLE - 10)
 
     # -- window ------------------------------------------------------------------------------
     def default_size(self):
@@ -111,7 +148,7 @@ class Chooser:
         GLib.idle_add(lambda: (self.window.set_default_size(*size), GLib.SOURCE_REMOVE)[1], priority=GLib.PRIORITY_HIGH)
         self.window.connect('realize', lambda w: w.set_default_size(*size))
         # The dialog is often mapped before this layer attaches; Nautilus then restores its own size
-        # (initial-size-file-chooser) while it settles: keep ours for the first 1.5 s (tick()).
+        # (initial-size-file-chooser) while it settles: keep ours for the first 1.5 s (layout()).
         self.want_size = size
         self.window.connect('close-request', self.save_size)
         self.window.connect('unrealize', self.save_size)
@@ -558,34 +595,42 @@ class Chooser:
         return GLib.SOURCE_REMOVE
 
     # -- slot: navigation pane, Details view ---------------------------------------------------
-    def tick(self):
-        """Runs until the slot exists, then follows it (Nautilus builds the view lazily)."""
-        if self.window.get_root() is None:
-            return GLib.SOURCE_REMOVE
-        self.ticks += 1
+    def follow(self):
+        """Follows the slot (the folder shown) once it exists."""
+        container = by_id(self.window, 'slot_container')
+        slot = container.get_child() if container else None
+        if slot is None or not slot.find_property('location'):
+            return False
+        if slot is not self.slot:
+            self.slot = slot
+            slot.connect('notify::location', self.location_changed)
+            slot.connect('notify::location', lambda *_: self.later(0))
+            slot.connect('notify::loading', self.loading_changed)
+            self.location_changed()
+            self.loading_changed()
+        return True
+
+    def loading_changed(self, *_):
+        """The empty folder's line is shown only once the folder has been read (gtk.css hides it
+        without this class): Nautilus shows its empty page for as long as it is still loading."""
+        (self.window.remove_css_class if self.slot.get_property('loading')
+         else self.window.add_css_class)('fenestra-dlg-loaded')
+        self.later(0)
+
+    def layout(self):
         want = getattr(self, 'want_size', None)
-        if want and self.ticks <= 15 and not self.window.is_maximized() and \
+        if want and self.elapsed() < 1500 and not self.window.is_maximized() and \
                 (self.window.get_width(), self.window.get_height()) != want:
             hidden = by_id(self.window, 'fenestra_hide_folders')
             if hidden is None or not hidden.get_active():
                 self.window.set_default_size(*want)
-        container = by_id(self.window, 'slot_container')
-        slot = container.get_child() if container else None
-        if slot is not None and slot is not self.slot and slot.find_property('location'):
-            self.slot = slot
-            slot.connect('notify::location', self.location_changed)
-            slot.connect('notify::location', lambda *_: GLib.timeout_add(150, self.view))
-            self.location_changed()
         self.pane()
         if self.window.get_mapped() and not getattr(self, 'mnemonics', False):
             self.mnemonics = True
             self.window.set_mnemonics_visible(True)
-        if self.slot is not None and self.slot.get_property('location') is not None:
+        if self.follow() and self.slot.get_property('location') is not None:
             self.view()
             self.crumbs()
-            if self.ticks > 40:
-                return GLib.SOURCE_REMOVE
-        return GLib.SOURCE_CONTINUE if self.ticks < 100 else GLib.SOURCE_REMOVE
 
     def pane(self):
         sidebar = by_id(self.window, 'places_sidebar')
@@ -599,7 +644,7 @@ class Chooser:
             if isinstance(w, Gtk.ScrolledWindow) and w.get_overlay_scrolling():
                 w.set_overlay_scrolling(False)
                 w.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.ALWAYS)
-            if isinstance(w, Gtk.ScrolledWindow) and self.ticks < 30:
+            if isinstance(w, Gtk.ScrolledWindow) and self.elapsed() < 3000:
                 # The pane opens at its top (Home first) while the selected folder is visible there.
                 adj = w.get_vadjustment()
                 row = find(w, lambda r: isinstance(r, Gtk.ListBoxRow) and r.is_selected())
@@ -620,6 +665,7 @@ class Chooser:
             # The Explorer's view ids (fenestra_views.py): 1 = list, shown as the details view.
             self.window.add_css_class('windows-view-details')
             slot.activate_action('slot.files-view-mode', GLib.Variant('u', 1))
+            self.later(50)
             return GLib.SOURCE_REMOVE
         for cv in (w for w in walk(slot) if isinstance(w, Gtk.ColumnView)):
             columns = cv.get_columns()

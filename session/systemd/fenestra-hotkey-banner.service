@@ -1,0 +1,17 @@
+[Unit]
+Description=Fenestra: the performance-mode key's banner
+PartOf=fenestra-session.target
+After=fenestra-shell.service
+ConditionPathExists=/sys/firmware/acpi/platform_profile
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/fenestra-shell --hotkey-banner
+Environment=QT_QPA_PLATFORM=wayland
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+# Always in memory and first in line: it has to show on a PC that is swapping.
+MemorySwapMax=0
+MemoryMin=160M
+CPUWeight=2000

@@ -81,6 +81,13 @@ if [ -f "$ppd" ] && ! grep -q '^balanced=fenestra-battery' "$ppd"; then
     fi
     systemctl try-restart tuned-ppd.service >/dev/null 2>&1 || :
 fi
+# The performance-mode key (hotkeys/): it hands the mode to tuned, so tuned-ppd stops watching it.
+if [ -f "$ppd" ]; then
+    sed -i 's/^sysfs_acpi_monitor=.*/sysfs_acpi_monitor=false/' "$ppd"
+    systemctl try-restart tuned.service tuned-ppd.service >/dev/null 2>&1 || :
+fi
+systemctl enable fenestra-performance-key.service >/dev/null 2>&1 || :
+systemctl restart fenestra-performance-key.service >/dev/null 2>&1 || :
 # Lock screen: face and fingerprint only in kscreenlocker's parallel worker (never the password's).
 # Also undoes version 1, which had put pam_howdy.so in front of the password.
 if [ -f %{_sysconfdir}/pam.d/kde-fingerprint ]; then
@@ -89,12 +96,14 @@ fi
 
 %preun
 if [ "$1" -eq 0 ]; then
+    systemctl disable --now fenestra-performance-key.service >/dev/null 2>&1 || :
     systemctl disable fenestra-clock-keeper.service fenestra-clock-save.service fenestra-clock-save.timer >/dev/null 2>&1 || :
 fi
 
 %postun
 # Removed (not upgraded): give "Balanced" on battery back to tuned's own profile.
 if [ "$1" -eq 0 ] && [ -f %{_sysconfdir}/tuned/ppd.conf ]; then
+    sed -i 's/^sysfs_acpi_monitor=false$/sysfs_acpi_monitor=true/' %{_sysconfdir}/tuned/ppd.conf
     sed -i 's/^balanced=fenestra-battery$/balanced=balanced-battery/' %{_sysconfdir}/tuned/ppd.conf
     systemctl try-restart tuned-ppd.service >/dev/null 2>&1 || :
 fi
@@ -115,6 +124,11 @@ fi
 %{_unitdir}/fenestra-clock-keeper.service
 %{_unitdir}/fenestra-clock-save.service
 %{_unitdir}/fenestra-clock-save.timer
+%{_libexecdir}/fenestra/fenestra-performance-key
+%{_unitdir}/fenestra-performance-key.service
+%{_unitdir}/tuned.service.d/fenestra.conf
+%{_unitdir}/tuned-ppd.service.d/fenestra.conf
+%{_userunitdir}/fenestra-hotkey-banner.service
 %{_unitdir}/fenestra-printer-driver.service
 %{_unitdir}/fenestra-printer-driver.path
 %{_libexecdir}/fenestra/fenestra-printer-driver

@@ -7,6 +7,7 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QTimer>
 
 #include "guard.h"
 #include "acrylic.h"
@@ -14,6 +15,7 @@
 #include "backdrop.h"
 #include "batteryalerts.h"
 #include "performancemode.h"
+#include "priority.h"
 #include "recordingblock.h"
 #include "lockosd.h"
 #include "projection.h"
@@ -48,6 +50,8 @@ int main(int argc, char *argv[])
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addVersionOption();
+    const QCommandLineOption hotkeyBanner(QStringLiteral("hotkey-banner"), QStringLiteral("Only the performance-mode key's banner (fenestra-hotkey-banner.service)."));
+    parser.addOption(hotkeyBanner);
     parser.process(app);
 
     if (QGuiApplication::platformName() != QLatin1String("wayland")) {
@@ -78,6 +82,17 @@ int main(int argc, char *argv[])
     engine.addImageProvider(QStringLiteral("popupshadow"), new PopupShadowProvider);
     engine.addImageProvider(QStringLiteral("backdrop"), new BackdropProvider);
     engine.addImageProvider(QStringLiteral("windowshot"), new WindowSnapshotProvider);
+    if (parser.isSet(hotkeyBanner)) {
+        if (!PerformanceMode::instance()->claimBanner())
+            return 0;   // one already runs
+        QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+                         [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+        engine.loadFromModule("Fenestra.Shell", "HotkeyBanner");
+        // Again once the warm-up has started the drawing threads.
+        Priority::raise(-15);
+        QTimer::singleShot(2500, &app, [] { Priority::raise(-15); });
+        return app.exec();
+    }
     TrayItems::instance(); // own org.kde.StatusNotifierWatcher before apps start
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
@@ -97,5 +112,7 @@ int main(int argc, char *argv[])
     KbdBacklight::instance();    // keyboard backlight (hotkey banner, Quick settings)
     AdaptiveColor::instance();   // white point follows the ambient light (colour light sensor)
     TestProbe::installIfRequested(&engine);
+    Priority::raise(-8); // the taskbar and its popups before the apps on a busy PC
+    QTimer::singleShot(4000, &app, [] { Priority::raise(-8); });
     return app.exec();
 }
