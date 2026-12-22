@@ -27,6 +27,8 @@ class BluetoothMixin:
         self.bt_row = SettingRow(_("Bluetooth"), _("Checking…"), "fs-bluetooth-symbolic", key="bluetooth")
         self.remember("bluetooth", self.bt_row)
         group.add(self.bt_row)
+        self.bt_busy = {}        # device path: "connect" or "pair", while BlueZ works on it
+        bluetooth.watch(self.bt_refresh)
         self.bt_refresh()
 
     def bt_refresh(self):
@@ -34,6 +36,9 @@ class BluetoothMixin:
 
     def _bt_got(self, adapter, powered, devs):
         self.bt_adapter = adapter
+        if not powered:
+            self.bt_busy.clear()
+            bluetooth.cancel_pairings()
         if adapter is None:
             self.bt_row.set_subtitle(_("No Bluetooth adapter found"))
             self.bt_row.set_control(label(_("Not available"), "row-value"))
@@ -60,7 +65,10 @@ class BluetoothMixin:
                 sub += f" · {d.battery}%"
             ctrl = Gtk.Box(spacing=8)
             row = SettingRow(d.name, sub, d.kind_icon, control=ctrl)
-            if d.paired:
+            if d.path in self.bt_busy:
+                row.set_subtitle(_("Connecting…"))
+                ctrl.append(spinner())
+            elif d.paired:
                 ctrl.append(button(_("Disconnect") if d.connected else _("Connect"),
                                    lambda dev=d: self._bt_toggle(dev), css="small"))
                 ctrl.append(button(_("Remove"), lambda dev=d: self._bt_remove(dev), css="small"))
@@ -75,7 +83,17 @@ class BluetoothMixin:
         GLib.timeout_add(800, lambda: (self.bt_refresh(), False)[1])
 
     def _bt_toggle(self, d):
-        (bluetooth.disconnect if d.connected else bluetooth.connect)(d, lambda ok, *_: self._bt_done(ok))
+        if d.connected:
+            bluetooth.disconnect(d, lambda ok, *_: self._bt_done(ok))
+            return
+        self.bt_busy[d.path] = "connect"
+        self.bt_refresh()
+
+        def done(ok, *_a):
+            # no longer listed: Bluetooth was switched off meanwhile, that is no error
+            asked = self.bt_busy.pop(d.path, None)
+            self._bt_done(ok or asked is None)
+        bluetooth.connect(d, done)
 
     def _bt_remove(self, d):
         from ..widgets import confirm
@@ -87,7 +105,12 @@ class BluetoothMixin:
         if row is not None:
             row.set_control(spinner())
             row.set_subtitle(_("Connecting…"))
-        bluetooth.pair(d, lambda ok, *_: self._bt_done(ok))
+        self.bt_busy[d.path] = "pair"
+
+        def done(ok, _out="", err=""):
+            self.bt_busy.pop(d.path, None)
+            self._bt_done(ok or err == "cancelled")
+        bluetooth.pair(d, done)
 
 
 @register
@@ -172,9 +195,9 @@ class BtDevicesPage(BluetoothMixin, Page):
         self.remember("add-device", self.add_row)
         g.add(self.add_row)
         lg = self.group(_("Devices"))
-        self.bt_init(g, lg, show_all=False)
         self.found_group = self.group(_("Available devices"))
         self.found_group.set_visible(False)
+        self.bt_init(g, lg, show_all=False)
 
     def _scan(self):
         if util.READ_ONLY:
@@ -189,8 +212,17 @@ class BtDevicesPage(BluetoothMixin, Page):
             bluetooth.state(self._found)
         bluetooth.scan(10, done)
 
+    def _bt_got(self, adapter, powered, devs):
+        super()._bt_got(adapter, powered, devs)
+        if not powered:      # what an earlier search found cannot be paired now
+            self.found_group.clear()
+            self.found_group.set_visible(False)
+
     def _found(self, adapter, powered, devs):
         self.found_group.clear()
+        if not powered:
+            self.found_group.set_visible(False)
+            return
         new = [d for d in devs if not d.paired and d.named]
         self.found_group.set_visible(True)
         if not new:
