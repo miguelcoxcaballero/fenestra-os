@@ -34,6 +34,7 @@ Requires:       plasma-workspace plasma-nm plasma5support
 Requires:       xdg-desktop-portal-kde xdg-desktop-portal-gtk kf6-bluez-qt pipewire-libs
 # GNOME stays installed as the fallback session; nothing here replaces GDM.
 Requires:       gdm
+Requires:       xdg-dbus-proxy
 # Power profiles: tuned-ppd provides power-profiles-daemon's D-Bus API (Quick settings, Energy saver).
 Recommends:     tuned-ppd
 
@@ -129,6 +130,7 @@ fi
 %{_unitdir}/tuned.service.d/fenestra.conf
 %{_unitdir}/tuned-ppd.service.d/fenestra.conf
 %{_userunitdir}/fenestra-hotkey-banner.service
+%{_userunitdir}/fenestra-electron-bus.service
 %{_unitdir}/fenestra-printer-driver.service
 %{_unitdir}/fenestra-printer-driver.path
 %{_libexecdir}/fenestra/fenestra-printer-driver

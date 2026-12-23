@@ -1,0 +1,18 @@
+[Unit]
+Description=System bus without Bluetooth, for Electron apps
+# Chromium inside an Electron app can leave a Bluetooth search open for as long as the app runs
+# (ChatGPT did). While a search is on, the adapter listens under a random address, so a paired mouse
+# or keyboard that is switched on and calls the PC by its own address is not heard: it looked as if it
+# had to be paired again. Their launchers (fenestra-electron-keyring) use this bus: everything of
+# freedesktop.org (power, sessions, network) and no BlueZ. Browsers are not touched.
+PartOf=graphical-session.target
+Before=xdg-desktop-autostart.target
+ConditionPathExists=/usr/bin/xdg-dbus-proxy
+
+[Service]
+ExecStartPre=/usr/bin/rm -f %t/fenestra-electron-bus
+ExecStart=/usr/bin/xdg-dbus-proxy unix:path=/run/dbus/system_bus_socket %t/fenestra-electron-bus --filter --talk=org.freedesktop.*
+ExecStopPost=/usr/bin/rm -f %t/fenestra-electron-bus
+Restart=always
+RestartSec=1
+Slice=session.slice
