@@ -11,7 +11,7 @@ for f in fenestra-session fenestra-session-inner; do
     install -Dm755 "$R/session/libexec/$f" /usr/libexec/fenestra/$f
 done
 for f in fenestra-boot-check fenestra-sleep-log fenestra-electron-keyring; do install -Dm755 "$R/session/libexec/$f" /usr/libexec/fenestra/$f; done
-for u in fenestra-shell.service fenestra-hotkey-banner.service fenestra-boot-check.service fenestra-sleep-log.service fenestra-print-resume.service fenestra-session.target; do
+for u in fenestra-shell.service fenestra-hotkey-banner.service fenestra-electron-bus.service fenestra-boot-check.service fenestra-sleep-log.service fenestra-print-resume.service fenestra-session.target; do
     install -Dm644 "$R/session/systemd/$u" /usr/lib/systemd/user/$u
 done
 install -Dm644 "$R/session/systemd/plasma-xdg-desktop-portal-kde.service.d/fenestra.conf" \

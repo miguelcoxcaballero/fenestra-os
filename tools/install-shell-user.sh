@@ -14,7 +14,7 @@ ENGINE=${ENGINE:-podman}
 IMAGE=${IMAGE:-fenestra-kwinlab}
 
 if [ "${1:-}" = --remove ]; then
-    rm -f "$HOME/.config/systemd/user/fenestra-hotkey-banner.service" "$HOME/.config/systemd/user/fenestra-shell.service.wants/fenestra-hotkey-banner.service"
+    rm -f "$HOME/.config/systemd/user/fenestra-hotkey-banner.service" "$HOME/.config/systemd/user/fenestra-shell.service.wants/fenestra-hotkey-banner.service" "$HOME/.config/systemd/user/fenestra-electron-bus.service" "$HOME/.config/systemd/user/fenestra-shell.service.wants/fenestra-electron-bus.service"
     rm -f "$DROPIN" "$HOME/.local/share/applications/org.fenestra.Shell-user.desktop"; systemctl --user daemon-reload
     echo "removed; restart the shell: systemctl --user restart fenestra-shell"
     exit 0
@@ -73,5 +73,9 @@ EOF
 HB=$HOME/.config/systemd/user/fenestra-hotkey-banner.service
 sed "s|^ExecStart=.*|ExecStart=$PREFIX/bin/fenestra-shell --hotkey-banner|" "$REPO/session/systemd/fenestra-hotkey-banner.service" > "$HB"
 mkdir -p "$HOME/.config/systemd/user/fenestra-shell.service.wants"; ln -sfn "$HB" "$HOME/.config/systemd/user/fenestra-shell.service.wants/fenestra-hotkey-banner.service"
+# Electron apps' system bus without Bluetooth (fenestra-electron-keyring's launchers use it).
+cp "$REPO/session/systemd/fenestra-electron-bus.service" "$HOME/.config/systemd/user/"
+ln -sfn ../fenestra-electron-bus.service "$HOME/.config/systemd/user/fenestra-shell.service.wants/fenestra-electron-bus.service"
 systemctl --user daemon-reload
+systemctl --user start fenestra-electron-bus.service
 echo "installed $(git -C "$REPO" rev-parse --short HEAD) in $PREFIX; restart: systemctl --user restart fenestra-shell"

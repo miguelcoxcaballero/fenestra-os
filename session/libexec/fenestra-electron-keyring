@@ -10,12 +10,23 @@
 # (the Secret Service: oo7 or GNOME Keyring). Launchers are rebuilt at every sign-in, so new,
 # updated and removed apps are followed. Apps run by absolute path get the same through a copy of
 # their .desktop file in ~/.local/share/applications (never over one the user or the app wrote).
+# The launchers also give the app a system bus without Bluetooth (fenestra-electron-bus.service): an
+# Electron app's never-ending Bluetooth search kept paired mice from reconnecting.
 set -u
 DIR=${FENESTRA_ELECTRON_BIN:-${XDG_DATA_HOME:-$HOME/.local/share}/fenestra/electron-bin}
 APPS=${FENESTRA_ELECTRON_APPS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications}
 FLAG=--password-store=gnome-libsecret
 MARK=X-Fenestra-Generated=electron-keyring
+RUN=$DIR/.run
 mkdir -p "$DIR" "$APPS"
+cat > "$RUN.part" <<'END'
+#!/bin/sh
+# Written by fenestra-electron-keyring: runs an app on the system bus without Bluetooth.
+bus=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fenestra-electron-bus
+[ -S "$bus" ] && export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$bus"
+exec "$@"
+END
+chmod +x "$RUN.part" && mv "$RUN.part" "$RUN"
 
 is_electron() {   # $1: an executable file. Electron: the app's code in resources/, Chromium's files beside it.
     local d
@@ -41,7 +52,7 @@ while IFS=$'\t' read -r f exe; do
         [ -n "${keep["desktop:$id"]:-}" ] && continue        # the first data dir wins, as for the menus
         # only over nothing, or over our own earlier copy
         if [ ! -e "$out" ] || grep -qx "$MARK" "$out"; then
-            grep -vx "$MARK" "$f" | sed -E -e "s#^(Exec=\"?$exe\"?)( |\$)#\\1 $FLAG\\2#" \
+            grep -vx "$MARK" "$f" | sed -E -e "s#^Exec=(\"?$exe\"?)( |\$)#Exec=\"$RUN\" \\1 $FLAG\\2#" \
                 -e "/^\\[Desktop Entry\\]\$/a $MARK" > "$out.part" && mv "$out.part" "$out"
         fi
         keep["desktop:$id"]=1
@@ -51,8 +62,8 @@ while IFS=$'\t' read -r f exe; do
         seen[$exe]=1
         real=$(resolve "$exe") || continue
         is_electron "$real" || continue
-        printf '#!/bin/sh\n# Written by fenestra-electron-keyring: %s with its sign-ins in the system keyring.\nexec "%s" %s "$@"\n' \
-            "$exe" "$real" "$FLAG" > "$DIR/$exe.part"
+        printf '#!/bin/sh\n# Written by fenestra-electron-keyring: %s with its sign-ins in the system keyring.\nexec "%s" "%s" %s "$@"\n' \
+            "$exe" "$RUN" "$real" "$FLAG" > "$DIR/$exe.part"
         chmod +x "$DIR/$exe.part" && mv "$DIR/$exe.part" "$DIR/$exe"
         keep["bin:$exe"]=1
         ;;
